@@ -242,8 +242,8 @@ impl OwnedEnv {
 
     /// Run some code in this environment.
     ///
-    /// Terms created in the closure can't leave it, because the environment can be cleared or
-    /// dropped once `run` returns. Use `.save()` to keep a term for a later call.
+    /// Terms in this environment can't leave the closure, because the environment can be cleared
+    /// or dropped once `run` returns. Use `.save()` to keep a term for a later call.
     ///
     /// ```compile_fail
     /// use rustler::env::OwnedEnv;
@@ -272,8 +272,7 @@ impl OwnedEnv {
     /// The result is the same as what `Env::send` would return.
     ///
     /// The closure returns the message as a `Term`. Call `.encode(env)` to send any other value.
-    /// Terms created in the closure can't leave it, because the environment is cleared after the
-    /// send.
+    /// Terms in this environment can't leave the closure.
     ///
     /// ```compile_fail
     /// use rustler::env::OwnedEnv;
