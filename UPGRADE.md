@@ -19,6 +19,18 @@ the changelog.
    truncation should decode a wider type and convert it explicitly, such as
    `term.decode::<u32>()? as u8`.
 
+3. The closure of `OwnedEnv::send_and_clear` returns a `Term` again, as before
+   0.31. A closure that returns another value, such as a tuple, calls
+   `.encode(env)` on it:
+
+   ```rust
+   owned_env.send_and_clear(&pid, |env| (atoms::ok(), value).encode(env))
+   ```
+
+   `OwnedEnv::run` no longer lets a term leave its closure, because the term
+   would outlive a `clear()` or drop of the environment. Use `OwnedEnv::save`
+   to keep a term for a later `run`.
+
 ## 0.38 -> 0.39
 
 1. The following methods are now infallible, returning the result directly

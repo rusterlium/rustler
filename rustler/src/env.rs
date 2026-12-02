@@ -241,9 +241,24 @@ impl OwnedEnv {
     }
 
     /// Run some code in this environment.
-    pub fn run<'a, F, R>(&self, closure: F) -> R
+    ///
+    /// Terms created in the closure can't leave it, because the environment can be cleared or
+    /// dropped once `run` returns. Use `.save()` to keep a term for a later call.
+    ///
+    /// ```compile_fail
+    /// use rustler::env::OwnedEnv;
+    /// use rustler::{Encoder, Term};
+    ///
+    /// fn escape() {
+    ///     let owned_env = OwnedEnv::new();
+    ///     let term: Term = owned_env.run(|env| 42i64.encode(env));
+    ///     drop(owned_env);
+    ///     let _ = term.decode::<i64>();
+    /// }
+    /// ```
+    pub fn run<F, R>(&self, closure: F) -> R
     where
-        F: FnOnce(Env<'a>) -> R,
+        F: for<'a> FnOnce(Env<'a>) -> R,
     {
         let env = unsafe { Env::new_internal(&(), *self.env, EnvKind::ProcessIndependent) };
         closure(env)
@@ -256,26 +271,42 @@ impl OwnedEnv {
     ///
     /// The result is the same as what `Env::send` would return.
     ///
+    /// The closure returns the message as a `Term`. Call `.encode(env)` to send any other value.
+    /// Terms created in the closure can't leave it, because the environment is cleared after the
+    /// send.
+    ///
+    /// ```compile_fail
+    /// use rustler::env::OwnedEnv;
+    /// use rustler::types::LocalPid;
+    /// use rustler::{Encoder, Term};
+    ///
+    /// fn send(pid: &LocalPid) {
+    ///     let mut owned_env = OwnedEnv::new();
+    ///     let mut kept: Option<Term> = None;
+    ///     let _ = owned_env.send_and_clear(pid, |env| {
+    ///         let term = 42i64.encode(env);
+    ///         kept = Some(term);
+    ///         term
+    ///     });
+    ///     let _ = kept.unwrap().decode::<i64>();
+    /// }
+    /// ```
+    ///
     /// # Panics
     ///
     /// Panics if called from a thread that is managed by the Erlang VM. You
     /// can only use this method on a thread that was created by other
     /// means. (This curious restriction is imposed by the Erlang VM.)
     ///
-    pub fn send_and_clear<'a, F, T>(
-        &mut self,
-        recipient: &LocalPid,
-        closure: F,
-    ) -> Result<(), SendError>
+    pub fn send_and_clear<F>(&mut self, recipient: &LocalPid, closure: F) -> Result<(), SendError>
     where
-        F: FnOnce(Env<'a>) -> T,
-        T: Encoder,
+        F: for<'a> FnOnce(Env<'a>) -> Term<'a>,
     {
         if is_scheduler_thread() {
             panic!("send_and_clear: current thread is managed");
         }
 
-        let message = self.run(|env| closure(env).encode(env).as_c_arg());
+        let message = self.run(|env| closure(env).as_c_arg());
 
         let res = unsafe { enif_send(ptr::null_mut(), recipient.as_c_arg(), *self.env, message) };
 
