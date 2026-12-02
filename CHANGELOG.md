@@ -26,6 +26,9 @@ versions.
 
 ### Fixed
 
+- `OwnedEnv::run` and `OwnedEnv::send_and_clear` no longer let a `Term` of the
+  owned environment leave the closure and outlive a `clear()` or drop. The
+  closure of `send_and_clear` returns a `Term` again, as before 0.31
 - `Rustler.Compiler.Config` skips `<crate>/target` before walking external
   resources; cyclic directory symlinks inside `<crate>/target` no longer hang
   `mix compile`
