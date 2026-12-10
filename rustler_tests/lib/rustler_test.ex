@@ -174,6 +174,15 @@ defmodule RustlerTest do
   def panic_in_nif(), do: err()
   def panic_in_encode(), do: err()
   def panic_in_decode(_), do: err()
+  def panic_in_error_atom(), do: err()
+  def panic_in_error_raise_atom(), do: err()
+  def panic_in_error_term_encode(), do: err()
+  def panic_in_error_raise_term_encode(), do: err()
+  def panic_in_return_drop(), do: err()
+  def panic_in_error_term_drop(), do: err()
+  def panic_in_payload_drop(), do: err()
+  def panic_in_encode_and_drop(), do: err()
+  def panic_in_error_term_encode_and_drop(), do: err()
 
   if Helper.has_nif_version("2.16") do
     def perform_dyncall(_res, _a, _b, _c), do: err()

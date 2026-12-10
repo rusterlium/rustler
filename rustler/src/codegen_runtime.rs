@@ -25,18 +25,52 @@ pub unsafe trait NifReturnable {
     unsafe fn into_returned(self, env: Env) -> NifReturned;
 }
 
+fn drop_panic_payload(payload: Box<dyn std::any::Any + Send>) {
+    if let Err(nested) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        drop(payload);
+    })) {
+        std::mem::forget(nested);
+    }
+}
+
+pub(crate) fn catch_unwind_or_drop<F, R>(f: F) -> Option<R>
+where
+    F: FnOnce() -> R,
+{
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(value) => Some(value),
+        Err(payload) => {
+            drop_panic_payload(payload);
+            None
+        }
+    }
+}
+
+fn nif_panicked() -> NifReturned {
+    let term = atom::nif_panicked().as_c_arg();
+    NifReturned::Raise(term)
+}
+
+pub(crate) fn convert_or_panicked<T>(
+    value: T,
+    encode: impl FnOnce(&T) -> NifReturned,
+) -> NifReturned {
+    let encoded = catch_unwind_or_drop(|| encode(&value));
+    let dropped = catch_unwind_or_drop(move || drop(value)).is_some();
+    match (encoded, dropped) {
+        (Some(returned), true) => returned,
+        _ => nif_panicked(),
+    }
+}
+
 unsafe impl<T> NifReturnable for T
 where
     T: crate::Encoder + std::panic::RefUnwindSafe,
 {
     unsafe fn into_returned(self, env: Env) -> NifReturned {
-        if let Ok(res) = std::panic::catch_unwind(|| NifReturned::Term(self.encode(env).as_c_arg()))
-        {
-            res
-        } else {
-            let term = atom::nif_panicked().as_c_arg();
-            NifReturned::Raise(term)
-        }
+        convert_or_panicked(self, |value| {
+            NifReturned::Term(value.encode(env).as_c_arg())
+        })
     }
 }
 
@@ -112,7 +146,7 @@ pub unsafe fn handle_nif_init_call<'a>(
     env: Env<'a>,
     load_info: Term<'a>,
 ) -> c_int {
-    std::panic::catch_unwind(|| function(env, load_info)).map_or(1, |x| i32::from(!x))
+    catch_unwind_or_drop(|| function(env, load_info)).map_or(1, |x| i32::from(!x))
 }
 
 pub fn handle_nif_result<T>(
@@ -124,17 +158,50 @@ where
 {
     unsafe {
         match result {
-            Ok(res) => match res {
+            Ok(res) => catch_unwind_or_drop(move || match res {
                 Ok(res) => NifReturnable::into_returned(res, env),
                 Err(err) => NifReturnable::into_returned(err, env),
-            },
+            })
+            .unwrap_or_else(nif_panicked),
             Err(err) => match err.downcast::<NifReturned>() {
                 Ok(ty) => NifReturned::Term(ty.apply(env)),
-                Err(_) => {
-                    let term = atom::nif_panicked().as_c_arg();
-                    NifReturned::Raise(term)
+                Err(payload) => {
+                    drop_panic_payload(payload);
+                    nif_panicked()
                 }
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::catch_unwind_or_drop;
+
+    struct DropBomb;
+    impl Drop for DropBomb {
+        fn drop(&mut self) {
+            panic!("drop bomb");
+        }
+    }
+
+    struct RecursiveDropBomb;
+    impl Drop for RecursiveDropBomb {
+        fn drop(&mut self) {
+            std::panic::panic_any(RecursiveDropBomb);
+        }
+    }
+
+    #[test]
+    fn catches_panicking_drop_of_panic_payload() {
+        assert_eq!(catch_unwind_or_drop(|| 42), Some(42));
+        assert_eq!(
+            catch_unwind_or_drop(|| std::panic::panic_any(DropBomb)),
+            None
+        );
+        assert_eq!(
+            catch_unwind_or_drop(|| std::panic::panic_any(RecursiveDropBomb)),
+            None
+        );
     }
 }
