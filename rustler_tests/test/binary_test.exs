@@ -73,6 +73,24 @@ defmodule RustlerTest.BinaryTest do
     assert RustlerTest.string_into_binary() == "foobar"
   end
 
+  test "newly allocated and grown binaries are zero-initialized" do
+    assert RustlerTest.owned_binary_new_zeroed() == :binary.copy(<<0>>, 256)
+
+    assert RustlerTest.owned_binary_realloc_zeroed() ==
+             <<0xBB, 0xBB, 0xBB, 0xBB>> <> :binary.copy(<<0>>, 12)
+
+    assert RustlerTest.new_binary_new_zeroed() == :binary.copy(<<0>>, 256)
+  end
+
+  test "new binary from lying ExactSizeIterator matches yielded items" do
+    assert RustlerTest.new_binary_from_short_exact_iter() == <<1, 2, 3>>
+    assert RustlerTest.new_binary_from_long_exact_iter() == <<1, 2, 3, 4, 5>>
+  end
+
+  test "unsafe OwnedBinary.new_uninit allows writing via as_mut_ptr" do
+    assert RustlerTest.owned_binary_new_uninit() == <<9, 8, 7, 6>>
+  end
+
   test "trait From" do
     assert RustlerTest.binary_from_str() == "foobar"
   end
