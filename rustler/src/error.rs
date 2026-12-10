@@ -21,7 +21,7 @@ pub enum Error {
 
 unsafe impl NifReturnable for crate::error::Error {
     unsafe fn into_returned(self, env: Env) -> NifReturned {
-        match self {
+        crate::codegen_runtime::convert_or_panicked(self, |err| match err {
             Error::BadArg => NifReturned::BadArg,
             Error::Atom(atom_str) => {
                 let atom = types::atom::Atom::from_str(env, atom_str)
@@ -34,16 +34,16 @@ unsafe impl NifReturnable for crate::error::Error {
                     .expect("Error::RaiseAtom: bad argument");
                 NifReturned::Raise(atom.as_c_arg())
             }
-            Error::RaiseTerm(ref term_unencoded) => {
+            Error::RaiseTerm(term_unencoded) => {
                 let term = term_unencoded.encode(env);
                 NifReturned::Raise(term.as_c_arg())
             }
-            Error::Term(ref term_unencoded) => {
+            Error::Term(term_unencoded) => {
                 let term = term_unencoded.encode(env);
                 let error_tuple = (atom::error(), term).encode(env);
                 NifReturned::Term(error_tuple.as_c_arg())
             }
-        }
+        })
     }
 }
 

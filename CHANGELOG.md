@@ -26,6 +26,11 @@ versions.
 
 ### Fixed
 
+- Catch panics separately while encoding and dropping NIF return values
+  (including `Error::Atom`, `Error::RaiseAtom`, `Error::Term`, and
+  `Error::RaiseTerm`), and drop caught panic payloads inside `catch_unwind` so
+  NIF calls raise `:nif_panicked`, the load callback returns a failure status,
+  and resource callbacks discard the panic instead of aborting the BEAM
 - `Rustler.Compiler.Config` skips `<crate>/target` before walking external
   resources; cyclic directory symlinks inside `<crate>/target` no longer hang
   `mix compile`
