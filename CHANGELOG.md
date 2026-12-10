@@ -19,6 +19,9 @@ versions.
 
 ### Changed
 
+- `Term` no longer implements `Send` or `Sync`, because it holds an `Env`
+  returned by `Term::get_env` and Erlang NIF environments are not thread-safe.
+  Use `OwnedEnv` and `SavedTerm` to pass terms across threads
 - Raise the default NIF API version to 2.17 (Erlang/OTP 26)
 - Decoding an integer too large or too small for the target type, such as 256
   as a `u8`, returns `Error::BadArg` instead of truncating it. This affects
