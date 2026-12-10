@@ -134,7 +134,7 @@ impl<'a> Term<'a> {
 
     #[inline]
     pub fn to_binary(self) -> OwnedBinary {
-        let mut binary = std::mem::MaybeUninit::uninit();
+        let mut binary = std::mem::MaybeUninit::zeroed();
         let success = unsafe {
             enif_term_to_binary(self.env.as_c_arg(), self.as_c_arg(), binary.as_mut_ptr())
         };

@@ -13,7 +13,8 @@ static ALLOCATOR: EnifAllocator = EnifAllocator;
 #[inline]
 pub(crate) fn array_layout<T>(n: usize) -> Layout {
     let element_size = std::mem::size_of::<T>();
-    let size = element_size.saturating_mul(n).clamp(1, isize::MAX as usize);
+    let max_size = (isize::MAX as usize) - (MAX_ALIGN - 1);
+    let size = element_size.saturating_mul(n).clamp(1, max_size);
     unsafe { Layout::from_size_align_unchecked(size, MAX_ALIGN) }
 }
 

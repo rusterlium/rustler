@@ -51,35 +51,11 @@
 //! }
 //! ```
 //!
-//! The contents of a newly-allocated `OwnedBinary` is not initialized to any
-//! particular value. If your usage of the binary requires the it's data to be
-//! zeroed, for example, then you must explicit zero it. In this example, we
-//! manually zeroize the binary before passing it as slice to a third party
-//! function.
-//!
-//! ```no_run
-//! # fn some_third_party_api(buf: &mut [u8]) {
-//! #     for elem in buf {
-//! #         if *elem == 0 { *elem = 1 } else { panic!("Not a zero!") }
-//! #     }
-//! # }
-//! # use rustler::{Env, OwnedBinary, Binary, NifResult};
-//! #[rustler::nif]
-//! fn wrapper_for_some_<'a>(env: Env<'a>) -> NifResult<Binary<'a>> {
-//!     let mut owned = OwnedBinary::new(100);
-//!     for byte in owned.as_mut_slice() {
-//!         *byte = 0;
-//!     }
-//!
-//!     // Some third party API which requires the slice to be all zeros on entry.
-//!     some_third_party_api(owned.as_mut_slice());
-//!
-//!     // The imaginary API call presumedly filled in our binary with meaningful
-//!     // data, so let's return it.
-//!     Ok(Binary::from_owned(owned, env))
-//! }
-//!
-//! ```
+//! Newly allocated bytes in `OwnedBinary` and `NewBinary`, as well as trailing
+//! bytes added when growing an `OwnedBinary` with [`OwnedBinary::realloc`] or
+//! [`OwnedBinary::realloc_or_copy`], are zero-initialized. To skip zeroing when
+//! overwriting the entire allocation through [`OwnedBinary::as_mut_ptr`], use
+//! the unsafe [`OwnedBinary::new_uninit`] constructor.
 //!
 //! [`Binary`]: struct.Binary.html
 //! [`Env`]: ../../env/struct.Env.html
@@ -100,10 +76,11 @@ use std::{
     hash::{Hash, Hasher},
     mem::MaybeUninit,
     ops::{Deref, DerefMut},
+    ptr, slice,
 };
 
 unsafe fn alloc(size: usize) -> ErlNifBinary {
-    let mut binary = MaybeUninit::uninit();
+    let mut binary = MaybeUninit::zeroed();
     let success = enif_alloc_binary(size, binary.as_mut_ptr());
     if success == 0 {
         handle_alloc_error(array_layout::<u8>(size));
@@ -117,6 +94,9 @@ unsafe fn realloc(binary: &mut ErlNifBinary, size: usize) -> bool {
 }
 
 unsafe fn new_binary(env: Env, size: usize) -> (*mut u8, Term) {
+    if size > usize::MAX / 8 {
+        handle_alloc_error(array_layout::<u8>(size));
+    }
     let mut term = MaybeUninit::uninit();
     let buf = enif_make_new_binary(env.as_c_arg(), size, term.as_mut_ptr());
     if buf.is_null() {
@@ -135,53 +115,82 @@ impl OwnedBinary {
         OwnedBinary(inner)
     }
 
-    /// Allocates a new `OwnedBinary` with size `size`.
+    /// Allocates a new zero-initialized `OwnedBinary` with size `size`.
     ///
-    /// Memory is not initialized. If uninitialized memory is undesirable, set it
-    /// manually.
-    ///
+    /// Use [`OwnedBinary::new_uninit`] to skip zero-filling when overwriting every byte via
+    /// [`OwnedBinary::as_mut_ptr`].
     pub fn new(size: usize) -> OwnedBinary {
-        OwnedBinary(unsafe { alloc(size) })
+        let mut bin = unsafe { Self::new_uninit(size) };
+        if size > 0 {
+            // Safety: `alloc(size)` succeeded for `size` writable bytes.
+            unsafe { ptr::write_bytes(bin.as_mut_ptr(), 0, size) };
+        }
+        bin
+    }
+
+    /// Allocates a new `OwnedBinary` with size `size` without initializing its bytes.
+    ///
+    /// # Safety
+    ///
+    /// All `size` bytes are uninitialized until written. Initialize every byte through
+    /// [`OwnedBinary::as_mut_ptr`] before calling any method that creates a `&[u8]` or `&mut [u8]`
+    /// reference (including `as_slice`, `as_mut_slice`, `Deref`, `DerefMut`, `Borrow`,
+    /// `BorrowMut`, `Hash`, and `PartialEq`), before resizing with `realloc` or `realloc_or_copy`,
+    /// or before handing the binary to Erlang via [`OwnedBinary::release`] or
+    /// [`Binary::from_owned`].
+    pub unsafe fn new_uninit(size: usize) -> OwnedBinary {
+        OwnedBinary(alloc(size))
+    }
+
+    /// Returns a raw mutable pointer to the binary's buffer.
+    pub fn as_mut_ptr(&mut self) -> *mut u8 {
+        self.0.data
     }
 
     /// Copies `src`'s data into a new `OwnedBinary`.
     pub fn from_unowned(src: &Binary) -> OwnedBinary {
-        let mut b = OwnedBinary::new(src.len());
-        b.as_mut_slice().copy_from_slice(src);
-        b
+        Self::from_slice(src)
     }
 
-    /// Copies 'data''s data into a new `OwnedBinary`.
+    /// Copies `data`'s contents into a new `OwnedBinary`.
     pub fn from_slice(data: &[u8]) -> Self {
-        let mut bin = OwnedBinary::new(data.len());
-        bin.as_mut_slice().copy_from_slice(data);
+        let mut bin = unsafe { Self::new_uninit(data.len()) };
+        if !data.is_empty() {
+            // Safety: `bin` owns a fresh allocation of `data.len()` writable bytes.
+            unsafe { ptr::copy_nonoverlapping(data.as_ptr(), bin.as_mut_ptr(), data.len()) };
+        }
         bin
     }
 
     /// Attempts to reallocate `self` with the new size.
     ///
-    /// Memory outside the range of the original binary will not be initialized. If
-    /// uninitialized memory is undesirable, set it manually.
+    /// When `size` exceeds the current length, the newly added bytes are zero-initialized.
     ///
     /// # Errors
     ///
     /// If reallocation fails, `false` is returned. Data remains intact on error.
     #[must_use]
     pub fn realloc(&mut self, size: usize) -> bool {
-        unsafe { realloc(&mut self.0, size) }
+        let old_size = self.0.size;
+        let ok = unsafe { realloc(&mut self.0, size) };
+        if ok && size > old_size {
+            // Safety: reallocation grew the buffer to `size` writable bytes.
+            unsafe { ptr::write_bytes(self.0.data.add(old_size), 0, size - old_size) };
+        }
+        ok
     }
 
     /// Attempts to reallocate `self` with the new size.
     ///
-    /// If reallocation fails, it will perform a copy instead.
-    ///
-    /// Memory outside the range of the original binary will not be initialized. If
-    /// uninitialized memory is undesirable, set it manually.
+    /// If reallocation fails, a new binary is allocated and the existing contents are copied
+    /// (truncated to `size` when shrinking). Any newly added bytes when growing are
+    /// zero-initialized.
     pub fn realloc_or_copy(&mut self, size: usize) {
         if !self.realloc(size) {
             let mut new = OwnedBinary::new(size);
-            new.as_mut_slice().copy_from_slice(self);
-            ::std::mem::swap(&mut self.0, &mut new.0);
+            let copy_len = self.len().min(size);
+            new.as_mut_slice()[..copy_len].copy_from_slice(&self.as_slice()[..copy_len]);
+            *self = new;
         }
     }
 
@@ -329,7 +338,7 @@ impl<'a> Binary<'a> {
     /// If `term` is not a binary, an error will be returned.
     #[inline]
     pub fn from_term(term: Term<'a>) -> Result<Self, Error> {
-        let mut binary = MaybeUninit::uninit();
+        let mut binary = MaybeUninit::zeroed();
         if unsafe {
             enif_inspect_binary(
                 term.get_env().as_c_arg(),
@@ -368,7 +377,7 @@ impl<'a> Binary<'a> {
     #[inline]
     pub fn from_iolist(term: Term<'a>) -> Result<Self, Error> {
         let env = term.get_env();
-        let mut binary = MaybeUninit::uninit();
+        let mut binary = MaybeUninit::zeroed();
         if unsafe {
             enif_inspect_iolist_as_binary(env.as_c_arg(), term.as_c_arg(), binary.as_mut_ptr())
         } == 0
@@ -513,19 +522,30 @@ pub struct NewBinary<'a> {
 }
 
 impl<'a> NewBinary<'a> {
-    /// Allocates a new `NewBinary`
+    /// Allocates a new zero-initialized `NewBinary`.
     #[inline]
     pub fn new(env: Env<'a>, size: usize) -> Self {
         let (buf, term) = unsafe { new_binary(env, size) };
+        if size > 0 {
+            // Safety: `new_binary` returned a non-null pointer to `size` writable bytes.
+            unsafe { ptr::write_bytes(buf, 0, size) };
+        }
         NewBinary { buf, term, size }
     }
 
     /// Allocates a new `NewBinary` for `data` and copies its contents.
     #[inline]
     pub fn from_slice(env: Env<'a>, data: &[u8]) -> Self {
-        let mut bin = Self::new(env, data.len());
-        bin.as_mut_slice().copy_from_slice(data);
-        bin
+        let (buf, term) = unsafe { new_binary(env, data.len()) };
+        if !data.is_empty() {
+            // Safety: `new_binary` returned a fresh buffer of `data.len()` writable bytes.
+            unsafe { ptr::copy_nonoverlapping(data.as_ptr(), buf, data.len()) };
+        }
+        NewBinary {
+            buf,
+            term,
+            size: data.len(),
+        }
     }
 
     /// Extracts a slice containing the entire binary.
@@ -540,13 +560,42 @@ impl<'a> NewBinary<'a> {
         unsafe { ::std::slice::from_raw_parts_mut(self.buf, self.size) }
     }
 
-    /// Create a `NewBinary` from an iterator
-    pub fn from_iter(env: Env<'a>, iter: impl ExactSizeIterator<Item = u8>) -> Self {
-        let mut bin = Self::new(env, iter.len());
-        for (src, dst) in ::std::iter::zip(iter, bin.iter_mut()) {
-            *dst = src;
+    /// Create a `NewBinary` from an iterator.
+    pub fn from_iter(env: Env<'a>, mut iter: impl ExactSizeIterator<Item = u8>) -> Self {
+        let expected = iter.len();
+        let (buf, term) = unsafe { new_binary(env, expected) };
+        for written in 0..expected {
+            match iter.next() {
+                Some(byte) => {
+                    // Safety: `written < expected`, and `buf` holds `expected` writable bytes.
+                    unsafe { ptr::write(buf.add(written), byte) };
+                }
+                None => {
+                    // Safety: `buf` is non-null (checked by `new_binary`) and the first `written`
+                    // bytes were initialized in earlier iterations.
+                    let initialized = unsafe { slice::from_raw_parts(buf, written) };
+                    return Self::from_slice(env, initialized);
+                }
+            }
         }
-        bin
+        if let Some(extra) = iter.next() {
+            // Safety: `buf` is non-null and all `expected` bytes were initialized above.
+            let initialized = unsafe { slice::from_raw_parts(buf, expected) };
+            let mut bytes = Vec::with_capacity(expected.saturating_add(1));
+            bytes.extend_from_slice(initialized);
+            bytes.push(extra);
+            // Push element by element so an inaccurate remaining `size_hint` cannot trigger
+            // a spurious capacity overflow after `ExactSizeIterator::len` already lied.
+            for byte in iter {
+                bytes.push(byte);
+            }
+            return Self::from_slice(env, &bytes);
+        }
+        NewBinary {
+            buf,
+            term,
+            size: expected,
+        }
     }
 }
 
