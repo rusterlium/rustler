@@ -54,17 +54,29 @@ where
         }
     }
 
-    /// Make a resource binary associated with the given resource
+    /// Make a resource binary associated with the given resource.
     ///
-    /// The closure `f` is called with the referenced object and must return a slice with the same
-    /// lifetime as the object. This means that the slice either has to be derived directly from
-    /// the instance or that it has to have static lifetime.
-    pub fn make_binary<'env, 'a, F>(&self, env: Env<'env>, f: F) -> Binary<'env>
+    /// The closure `f` is called with the referenced object and must return a slice borrowed from
+    /// that object or with `'static` lifetime. Wrap a named `fn(&T) -> &'static [u8]` in a closure
+    /// such as `|resource| f(resource)` so its return lifetime can shorten to match the input.
+    ///
+    /// ```compile_fail
+    /// use rustler::{Binary, Env, Resource, ResourceArc};
+    ///
+    /// struct Holder;
+    /// impl Resource for Holder {}
+    ///
+    /// fn escape<'env>(env: Env<'env>, resource: ResourceArc<Holder>) -> Binary<'env> {
+    ///     let local = [1u8, 2, 3];
+    ///     resource.make_binary(env, |_| &local)
+    /// }
+    /// ```
+    pub fn make_binary<'env, F>(&self, env: Env<'env>, f: F) -> Binary<'env>
     where
-        F: FnOnce(&'a T) -> &'a [u8],
+        F: for<'a> FnOnce(&'a T) -> &'a [u8],
     {
-        // This call is safe because `f` can only return a slice that lives at least as long as
-        // the given instance of `T`.
+        // This call is safe because `f` can only return a slice borrowed from the given instance
+        // of `T` or with `'static` lifetime.
         unsafe { self.make_binary_unsafe(env, f) }
     }
 
