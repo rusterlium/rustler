@@ -146,28 +146,6 @@ impl ExactSizeIterator for LyingExactIter {
 }
 
 #[rustler::nif]
-pub fn owned_binary_new_zeroed() -> OwnedBinary {
-    let mut dirty = OwnedBinary::new(256);
-    dirty.as_mut_slice().fill(0xAA);
-    drop(dirty);
-    OwnedBinary::new(256)
-}
-
-#[rustler::nif]
-pub fn owned_binary_realloc_zeroed() -> OwnedBinary {
-    let mut bin = OwnedBinary::new(256);
-    bin.as_mut_slice().fill(0xBB);
-    assert!(bin.realloc(4));
-    assert!(bin.realloc(16));
-    bin
-}
-
-#[rustler::nif]
-pub fn new_binary_new_zeroed(env: Env) -> Binary {
-    NewBinary::new(env, 256).into()
-}
-
-#[rustler::nif]
 pub fn new_binary_from_short_exact_iter(env: Env) -> Binary {
     let iter = LyingExactIter {
         items: vec![1, 2, 3].into_iter(),
@@ -183,12 +161,4 @@ pub fn new_binary_from_long_exact_iter(env: Env) -> Binary {
         reported_len: 2,
     };
     NewBinary::from_iter(env, iter).into()
-}
-
-#[rustler::nif]
-pub fn owned_binary_new_uninit() -> OwnedBinary {
-    let src = [9u8, 8, 7, 6];
-    let mut bin = unsafe { OwnedBinary::new_uninit(src.len()) };
-    unsafe { std::ptr::copy_nonoverlapping(src.as_ptr(), bin.as_mut_ptr(), src.len()) };
-    bin
 }

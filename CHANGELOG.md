@@ -12,8 +12,6 @@ versions.
 
 ### Added
 
-- `OwnedBinary::new_uninit` and `OwnedBinary::as_mut_ptr` for callers that
-  overwrite every byte before reading or releasing the binary
 - `Encoder` and `Decoder` for `char`, as its Unicode code point; decoding
   rejects integers that are no Unicode scalar value (#785)
 - `Encoder` and `Decoder` for the `std::num::NonZero*` integers; decoding
@@ -28,11 +26,6 @@ versions.
 
 ### Fixed
 
-- `OwnedBinary::new`, `OwnedBinary::realloc`, `OwnedBinary::realloc_or_copy`,
-  and `NewBinary::new` zero-initialize newly allocated bytes so safe slices no
-  longer expose uninitialized memory; `OwnedBinary::realloc_or_copy` also
-  copies the overlapping prefix instead of panicking on size mismatch when the
-  copy fallback runs
 - `NewBinary::from_iter` now matches the bytes actually yielded when an
   `ExactSizeIterator` reports a shorter or longer length than it produces
 - `Rustler.Compiler.Config` skips `<crate>/target` before walking external
