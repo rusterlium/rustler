@@ -49,6 +49,7 @@ unsafe impl<T> NifReturnable for T
 where
     T: crate::Encoder + std::panic::RefUnwindSafe,
 {
+    #[inline]
     unsafe fn into_returned(self, env: Env) -> NifReturned {
         if let Ok(res) = std::panic::catch_unwind(|| NifReturned::Term(self.encode(env).as_c_arg()))
         {
@@ -64,6 +65,7 @@ unsafe impl<T> NifReturnable for Result<T, crate::error::Error>
 where
     T: NifReturnable,
 {
+    #[inline]
     unsafe fn into_returned(self, env: Env) -> NifReturned {
         match self {
             Ok(inner) => inner.into_returned(env),
@@ -91,6 +93,7 @@ pub enum NifReturned {
 }
 
 impl NifReturned {
+    #[inline]
     pub unsafe fn apply(self, env: Env) -> ErlNifTerm {
         match self {
             NifReturned::Term(inner) => inner,
@@ -135,6 +138,7 @@ pub unsafe fn handle_nif_init_call<'a>(
     std::panic::catch_unwind(|| function(env, load_info)).map_or(1, |x| i32::from(!x))
 }
 
+#[inline]
 pub fn handle_nif_result<T>(
     result: std::thread::Result<Result<T, crate::error::Error>>,
     env: Env,
@@ -148,13 +152,19 @@ where
                 Ok(res) => NifReturnable::into_returned(res, env),
                 Err(err) => NifReturnable::into_returned(err, env),
             },
-            Err(err) => match err.downcast::<NifReturned>() {
-                Ok(ty) => NifReturned::Term(ty.apply(env)),
-                Err(_) => {
-                    let term = atom::nif_panicked().as_c_arg();
-                    NifReturned::Raise(term)
-                }
-            },
+            Err(err) => handle_nif_panic(err, env),
+        }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn handle_nif_panic(err: Box<dyn std::any::Any + Send>, env: Env) -> NifReturned {
+    match err.downcast::<NifReturned>() {
+        Ok(ty) => NifReturned::Term(unsafe { ty.apply(env) }),
+        Err(_) => {
+            let term = atom::nif_panicked().as_c_arg();
+            NifReturned::Raise(term)
         }
     }
 }
