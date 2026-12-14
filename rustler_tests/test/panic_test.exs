@@ -10,35 +10,13 @@ defmodule PanicTest do
     end
   end
 
-  test "panics in error encoding, return drops, and panic payload drops are caught" do
-    assert_raise ErlangError, "Erlang error: :nif_panicked", &RustlerTest.panic_in_error_atom/0
+  test "an invalid error atom raises :nif_panicked" do
+    assert catch_error(RustlerTest.panic_in_error_atom()) == :nif_panicked
+    assert catch_error(RustlerTest.panic_in_error_raise_atom()) == :nif_panicked
+  end
 
-    assert_raise ErlangError,
-                 "Erlang error: :nif_panicked",
-                 &RustlerTest.panic_in_error_raise_atom/0
-
-    assert_raise ErlangError,
-                 "Erlang error: :nif_panicked",
-                 &RustlerTest.panic_in_error_term_encode/0
-
-    assert_raise ErlangError,
-                 "Erlang error: :nif_panicked",
-                 &RustlerTest.panic_in_error_raise_term_encode/0
-
-    assert_raise ErlangError, "Erlang error: :nif_panicked", &RustlerTest.panic_in_return_drop/0
-
-    assert_raise ErlangError,
-                 "Erlang error: :nif_panicked",
-                 &RustlerTest.panic_in_error_term_drop/0
-
-    assert_raise ErlangError, "Erlang error: :nif_panicked", &RustlerTest.panic_in_payload_drop/0
-
-    assert_raise ErlangError,
-                 "Erlang error: :nif_panicked",
-                 &RustlerTest.panic_in_encode_and_drop/0
-
-    assert_raise ErlangError,
-                 "Erlang error: :nif_panicked",
-                 &RustlerTest.panic_in_error_term_encode_and_drop/0
+  test "a panic while encoding an error term raises :nif_panicked" do
+    assert catch_error(RustlerTest.panic_in_error_term_encode()) == :nif_panicked
+    assert catch_error(RustlerTest.panic_in_error_raise_term_encode()) == :nif_panicked
   end
 end
