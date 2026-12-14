@@ -26,6 +26,8 @@ versions.
 
 ### Fixed
 
+- Catch panics when dropping NIF return values and panic payloads at the
+  NIF, load and resource callback boundaries
 - `ResourceArc::make_binary` binds its closure lifetime with `for<'a>`, so
   returning a slice borrowed from a local value fails to compile instead of
   dangling after the call returns. Callers passing a named

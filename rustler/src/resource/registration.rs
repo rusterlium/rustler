@@ -1,6 +1,7 @@
 use super::traits;
 use super::util::align_alloced_mem_for_struct;
 use super::ResourceInitError;
+use crate::codegen_runtime::catch_unwind_and_drop;
 use crate::env::EnvKind;
 use crate::sys::{
     c_char, c_void, ErlNifEnv, ErlNifMonitor, ErlNifPid, ErlNifResourceDown, ErlNifResourceDtor,
@@ -167,7 +168,7 @@ where
     let aligned = align_alloced_mem_for_struct::<T>(handle);
     // Destructor takes ownership, thus the resource object will be dropped after the function has
     // run.
-    let _ = std::panic::catch_unwind(|| {
+    catch_unwind_and_drop(|| {
         let obj = ptr::read::<T>(aligned as *mut T);
         if T::IMPLEMENTS_DESTRUCTOR {
             obj.destructor(env);
@@ -186,7 +187,7 @@ unsafe extern "C" fn resource_down<T: Resource>(
     let pid = LocalPid::from_c_arg(*pid);
     let mon = Monitor::from_c_arg(*mon);
 
-    let _ = std::panic::catch_unwind(|| {
+    catch_unwind_and_drop(|| {
         let res = &*(aligned as *const T);
         res.down(env, pid, mon);
     });
@@ -201,7 +202,7 @@ unsafe extern "C" fn resource_dyncall<T: Resource>(
     let env = Env::new_internal(&env, env, EnvKind::Callback);
     let aligned = align_alloced_mem_for_struct::<T>(obj);
 
-    let _ = std::panic::catch_unwind(|| {
+    catch_unwind_and_drop(|| {
         let res = &*(aligned as *const T);
         res.dyncall(env, call_data);
     });

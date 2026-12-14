@@ -171,6 +171,10 @@ defmodule RustlerTest do
 
   def append_to_path(_path, _to_append), do: err()
 
+  def panic_in_return_drop(), do: err()
+  def panic_in_error_term_drop(), do: err()
+  def panic_in_payload_drop(), do: err()
+  def panic_in_encode_and_drop(), do: err()
   def panic_in_nif(), do: err()
   def panic_in_encode(), do: err()
   def panic_in_decode(_), do: err()
