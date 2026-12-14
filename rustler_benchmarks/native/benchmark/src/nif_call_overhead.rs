@@ -31,3 +31,36 @@ pub fn make_manual_resource() -> ResourceArc<ManualResource> {
 
 #[rustler::nif]
 pub fn noop_manual_resource(_r: &ManualResource) {}
+
+mod raw {
+    use rustler::sys::{self, c_char, c_int, ErlNifEnv, ErlNifTerm};
+
+    macro_rules! raw_nif {
+        ($name:literal, $arity:literal, $func:path) => {
+            rustler::codegen_runtime::inventory::submit!(rustler::Nif {
+                name: concat!($name, "\0").as_ptr() as *const c_char,
+                arity: $arity,
+                flags: 0,
+                raw_func: $func,
+            });
+        };
+    }
+
+    unsafe extern "C" fn identity(
+        _env: *mut ErlNifEnv,
+        _argc: c_int,
+        argv: *const ErlNifTerm,
+    ) -> ErlNifTerm {
+        *argv
+    }
+    raw_nif!("raw_identity", 1, identity);
+
+    unsafe extern "C" fn empty_tuple(
+        env: *mut ErlNifEnv,
+        _argc: c_int,
+        _argv: *const ErlNifTerm,
+    ) -> ErlNifTerm {
+        sys::enif_make_tuple_from_array(env, [].as_ptr(), 0)
+    }
+    raw_nif!("raw_empty_tuple", 0, empty_tuple);
+}

@@ -35,7 +35,10 @@ defmodule Benchmark.NifCallOverhead do
 
     # Benchmark
     Benchee.run(%{
+      "elixir_noop_0" => fn -> elixir_noop_0() end,
       "elixir_noop_3" => fn -> elixir_noop_3(1, 2, 3) end,
+      "raw_identity" => fn -> raw_identity(:ok) end,
+      "raw_empty_tuple" => fn -> raw_empty_tuple() end,
       "void" => fn -> void() end,
       "noop_3" => fn -> noop_3(1, 2, 3) end,
       "noop_resource" => fn -> noop_resource(res) end,
@@ -43,9 +46,13 @@ defmodule Benchmark.NifCallOverhead do
     })
   end
 
+  def noop, do: :ok
   def noop(_, _, _), do: :ok
 
+  Unrolled.loop(:elixir_noop_0, &__MODULE__.noop/0)
   Unrolled.loop(:elixir_noop_3, &__MODULE__.noop/3)
+  Unrolled.loop(:raw_identity, &Benchmark.raw_identity/1)
+  Unrolled.loop(:raw_empty_tuple, &Benchmark.raw_empty_tuple/0)
   Unrolled.loop(:void, &Benchmark.void/0)
   Unrolled.loop(:noop_3, &Benchmark.noop_3/3)
   Unrolled.loop(:noop_resource, &Benchmark.noop_resource/1)
