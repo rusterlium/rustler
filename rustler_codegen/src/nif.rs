@@ -43,7 +43,8 @@ pub fn transcoder_decorator(nif_attributes: NifAttributes, fun: syn::ItemFn) -> 
     let flags = schedule_flag(nif_attributes.schedule);
     let function = fun.to_owned().into_token_stream();
     let arity = arity(inputs.clone());
-    let decoded_terms = extract_inputs(inputs.clone());
+    let args = syn::Ident::new("args", Span::mixed_site());
+    let decoded_terms = extract_inputs(inputs.clone(), &args);
     let argument_names = create_function_params(inputs.clone());
     let erl_func_name = nif_attributes
         .custom_name
@@ -69,14 +70,14 @@ pub fn transcoder_decorator(nif_attributes: NifAttributes, fun: syn::ItemFn) -> 
                         let lifetime = ();
                         let env = rustler::Env::new(&lifetime, nif_env);
 
-                        let terms = std::slice::from_raw_parts(argv, argc as usize)
-                            .iter()
-                            .map(|term| rustler::Term::new(env, *term))
-                            .collect::<Vec<rustler::Term>>();
+                        let args = rustler::codegen_runtime::NifArgs::new(
+                            env,
+                            std::slice::from_raw_parts(argv, argc as usize)
+                        );
 
                         fn wrapper<'a>(
                             env: rustler::Env<'a>,
-                            args: &[rustler::Term<'a>]
+                            #args: rustler::codegen_runtime::NifArgs<'a>
                         ) -> rustler::codegen_runtime::NifReturned {
                             let result: std::thread::Result<_> =
                                 std::panic::catch_unwind(move || {
@@ -89,7 +90,7 @@ pub fn transcoder_decorator(nif_attributes: NifAttributes, fun: syn::ItemFn) -> 
                                 result, env
                             )
                         }
-                        wrapper(env, &terms).apply(env)
+                        wrapper(env, args).apply(env)
                     }
                     nif_func
                 }
@@ -108,7 +109,7 @@ fn schedule_flag(schedule: Option<LitStr>) -> TokenStream {
     tokens
 }
 
-fn extract_inputs(inputs: Punctuated<syn::FnArg, Comma>) -> TokenStream {
+fn extract_inputs(inputs: Punctuated<syn::FnArg, Comma>, args: &syn::Ident) -> TokenStream {
     let mut tokens = TokenStream::new();
     let mut idx: usize = 0;
 
@@ -119,7 +120,7 @@ fn extract_inputs(inputs: Punctuated<syn::FnArg, Comma>) -> TokenStream {
             match &*typed.ty {
                 syn::Type::Reference(typ) => {
                     let decoder = quote! {
-                        let #name: #typ = match args[#idx].decode() {
+                        let #name: #typ = match #args.get(#idx).decode() {
                             Ok(value) => value,
                             Err(err) => return Err(err)
                         };
@@ -137,14 +138,14 @@ fn extract_inputs(inputs: Punctuated<syn::FnArg, Comma>) -> TokenStream {
                         }
                         "Term" => {
                             let arg = quote! {
-                                let #name: #typ = args[#idx];
+                                let #name: #typ = #args.get(#idx);
                             };
 
                             tokens.extend(arg);
                         }
                         _ => {
                             let decoder = quote! {
-                                let #name: #typ = match args[#idx].decode() {
+                                let #name: #typ = match #args.get(#idx).decode() {
                                     Ok(value) => value,
                                     Err(err) => return Err(err)
                                 };
@@ -156,7 +157,7 @@ fn extract_inputs(inputs: Punctuated<syn::FnArg, Comma>) -> TokenStream {
                 }
                 syn::Type::Tuple(typ) => {
                     let decoder = quote! {
-                        let #name: #typ = match args[#idx].decode() {
+                        let #name: #typ = match #args.get(#idx).decode() {
                             Ok(value) => value,
                             Err(err) => return Err(err)
                         };

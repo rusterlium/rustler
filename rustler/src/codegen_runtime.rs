@@ -21,6 +21,25 @@ pub use crate::sys::{
     ErlNifFunc, ErlNifTerm,
 };
 
+pub struct NifArgs<'a> {
+    env: Env<'a>,
+    terms: &'a [ErlNifTerm],
+}
+
+impl<'a> NifArgs<'a> {
+    /// # Safety
+    /// Every term in `terms` must belong to `env`.
+    #[inline]
+    pub unsafe fn new(env: Env<'a>, terms: &'a [ErlNifTerm]) -> Self {
+        NifArgs { env, terms }
+    }
+
+    #[inline]
+    pub fn get(&self, index: usize) -> Term<'a> {
+        unsafe { Term::new(self.env, self.terms[index]) }
+    }
+}
+
 pub unsafe trait NifReturnable {
     unsafe fn into_returned(self, env: Env) -> NifReturned;
 }
