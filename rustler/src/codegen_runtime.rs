@@ -28,12 +28,11 @@ pub unsafe trait NifReturnable {
 }
 
 fn drop_panic_payload(payload: Box<dyn Any + Send>) {
-    if let Err(nested) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
-        // Standard panic messages are safe to drop. A custom payload could
-        // panic again indefinitely, so leave only that nested payload behind.
-        if !nested.is::<&str>() && !nested.is::<String>() {
-            std::mem::forget(nested);
-        }
+    let try_drop = |payload| catch_unwind(AssertUnwindSafe(|| drop(payload)));
+    if let Err(recursive) = try_drop(payload).or_else(try_drop) {
+        // Both the original and nested payloads panicked in Drop. Another
+        // attempt could repeat this indefinitely.
+        std::mem::forget(recursive);
     }
 }
 
@@ -160,9 +159,18 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn releases_caught_payloads() {
+    fn releases_the_payload_from_a_panicking_destructor() {
+        struct PanickingDrop(Arc<()>);
+
+        impl Drop for PanickingDrop {
+            fn drop(&mut self) {
+                panic_any(self.0.clone());
+            }
+        }
+
         let value = Arc::new(());
-        assert_eq!(catch_unwind_and_drop(|| panic_any(value.clone())), None);
+        let payload = PanickingDrop(value.clone());
+        assert_eq!(catch_unwind_and_drop(|| panic_any(payload)), None);
         assert_eq!(Arc::strong_count(&value), 1);
     }
 
