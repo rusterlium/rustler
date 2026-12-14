@@ -12,6 +12,7 @@ pub use inventory;
 
 // Re-export of resource registration
 pub use crate::resource::Registration as ResourceRegistration;
+pub use crate::resource::ResourceTypeSlot;
 
 // Names used by the `rustler::init!` macro or other generated code.
 pub use crate::sys::{c_char, c_int, c_uint, c_void};

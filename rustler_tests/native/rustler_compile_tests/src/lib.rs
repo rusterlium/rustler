@@ -46,3 +46,12 @@ pub mod nif_arg_names {
         env + args + argv
     }
 }
+
+pub mod generic_resource {
+    use rustler::Resource;
+
+    pub struct GenericResource<T>(pub T);
+
+    #[rustler::resource_impl(register = false)]
+    impl<T: Send + Sync + 'static> Resource for GenericResource<T> {}
+}
