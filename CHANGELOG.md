@@ -33,6 +33,8 @@ versions.
 - `Rustler.Compiler.Config` skips `<crate>/target` before walking external
   resources; cyclic directory symlinks inside `<crate>/target` no longer hang
   `mix compile`
+- Invalid error atoms and panics while encoding error terms now raise
+  `:nif_panicked` instead of aborting the BEAM
 
 ## 0.39.0 - 2026-10-12
 
