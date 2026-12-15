@@ -100,6 +100,7 @@ use std::{
     hash::{Hash, Hasher},
     mem::MaybeUninit,
     ops::{Deref, DerefMut},
+    ptr, slice,
 };
 
 unsafe fn alloc(size: usize) -> ErlNifBinary {
@@ -523,9 +524,16 @@ impl<'a> NewBinary<'a> {
     /// Allocates a new `NewBinary` for `data` and copies its contents.
     #[inline]
     pub fn from_slice(env: Env<'a>, data: &[u8]) -> Self {
-        let mut bin = Self::new(env, data.len());
-        bin.as_mut_slice().copy_from_slice(data);
-        bin
+        let (buf, term) = unsafe { new_binary(env, data.len()) };
+        if !data.is_empty() {
+            // Safety: `new_binary` returned a fresh buffer of `data.len()` writable bytes.
+            unsafe { ptr::copy_nonoverlapping(data.as_ptr(), buf, data.len()) };
+        }
+        NewBinary {
+            buf,
+            term,
+            size: data.len(),
+        }
     }
 
     /// Extracts a slice containing the entire binary.
@@ -540,13 +548,42 @@ impl<'a> NewBinary<'a> {
         unsafe { ::std::slice::from_raw_parts_mut(self.buf, self.size) }
     }
 
-    /// Create a `NewBinary` from an iterator
-    pub fn from_iter(env: Env<'a>, iter: impl ExactSizeIterator<Item = u8>) -> Self {
-        let mut bin = Self::new(env, iter.len());
-        for (src, dst) in ::std::iter::zip(iter, bin.iter_mut()) {
-            *dst = src;
+    /// Create a `NewBinary` from an iterator.
+    pub fn from_iter(env: Env<'a>, mut iter: impl ExactSizeIterator<Item = u8>) -> Self {
+        let expected = iter.len();
+        let (buf, term) = unsafe { new_binary(env, expected) };
+        for written in 0..expected {
+            match iter.next() {
+                Some(byte) => {
+                    // Safety: `written < expected`, and `buf` holds `expected` writable bytes.
+                    unsafe { ptr::write(buf.add(written), byte) };
+                }
+                None => {
+                    // Safety: `buf` is non-null (checked by `new_binary`) and the first `written`
+                    // bytes were initialized in earlier iterations.
+                    let initialized = unsafe { slice::from_raw_parts(buf, written) };
+                    return Self::from_slice(env, initialized);
+                }
+            }
         }
-        bin
+        if let Some(extra) = iter.next() {
+            // Safety: `buf` is non-null and all `expected` bytes were initialized above.
+            let initialized = unsafe { slice::from_raw_parts(buf, expected) };
+            let mut bytes = Vec::with_capacity(expected.saturating_add(1));
+            bytes.extend_from_slice(initialized);
+            bytes.push(extra);
+            // Push element by element so an inaccurate remaining `size_hint` cannot trigger
+            // a spurious capacity overflow after `ExactSizeIterator::len` already lied.
+            for byte in iter {
+                bytes.push(byte);
+            }
+            return Self::from_slice(env, &bytes);
+        }
+        NewBinary {
+            buf,
+            term,
+            size: expected,
+        }
     }
 }
 

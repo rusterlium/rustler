@@ -30,6 +30,8 @@ versions.
   returning a slice borrowed from a local value fails to compile instead of
   dangling after the call returns. Callers passing a named
   `fn(&T) -> &'static [u8]` directly should wrap it in `|r| f(r)`
+- `NewBinary::from_iter` now matches the bytes actually yielded when an
+  `ExactSizeIterator` reports a shorter or longer length than it produces
 - `Rustler.Compiler.Config` skips `<crate>/target` before walking external
   resources; cyclic directory symlinks inside `<crate>/target` no longer hang
   `mix compile`
