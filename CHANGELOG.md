@@ -26,11 +26,17 @@ versions.
 
 ### Fixed
 
+- `ResourceArc::make_binary` binds its closure lifetime with `for<'a>`, so
+  returning a slice borrowed from a local value fails to compile instead of
+  dangling after the call returns. Callers passing a named
+  `fn(&T) -> &'static [u8]` directly should wrap it in `|r| f(r)`
 - `Rustler.Compiler.Config` skips `<crate>/target` before walking external
   resources; cyclic directory symlinks inside `<crate>/target` no longer hang
   `mix compile`
 - `types::tuple::make_tuple` accepts only terms of its own environment, instead
   of putting a term of another environment into the tuple without a copy
+- Invalid error atoms and panics while encoding error terms now raise
+  `:nif_panicked` instead of aborting the BEAM
 
 ## 0.39.0 - 2026-10-12
 
