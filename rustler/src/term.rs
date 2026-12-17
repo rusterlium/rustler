@@ -8,7 +8,22 @@ use std::hash::{Hash, Hasher};
 /// Term is used to represent all erlang terms. Terms are always lifetime limited by a Env.
 ///
 /// Term is cloneable and copyable, but it can not exist outside of the lifetime of the Env
-/// that owns it.
+/// that owns it. It is neither `Send` nor `Sync` because it carries its [`Env`] (accessible via
+/// [`Term::get_env`]), and `ErlNifEnv` is not thread-safe.
+///
+/// ```compile_fail,E0277
+/// fn assert_send<T: Send>() {}
+/// fn check<'a>() {
+///     assert_send::<rustler::Term<'a>>();
+/// }
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn assert_sync<T: Sync>() {}
+/// fn check<'a>() {
+///     assert_sync::<rustler::Term<'a>>();
+/// }
+/// ```
 #[derive(Clone, Copy)]
 pub struct Term<'a> {
     term: ErlNifTerm,
@@ -205,6 +220,3 @@ impl Hash for Term<'_> {
         state.write_u64(self.hash_internal(0));
     }
 }
-
-unsafe impl Sync for Term<'_> {}
-unsafe impl Send for Term<'_> {}
