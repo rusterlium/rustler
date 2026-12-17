@@ -131,10 +131,6 @@ pub fn resource_make_binaries(
     env: Env,
     resource: ResourceArc<WithBinaries>,
 ) -> (Binary, Binary, Binary) {
-    // This won't compile:
-    // let temp = [1,2,3];
-    // resource.make_binary(env, |_w| &temp)
-
     (
         // From slice (embedded in T)
         resource.make_binary(env, |w| &w.a),

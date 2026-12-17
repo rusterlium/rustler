@@ -1,7 +1,8 @@
 use crate::codegen_runtime::{NifReturnable, NifReturned};
 use crate::types::atom;
-use crate::{types, Encoder, Env};
+use crate::{Atom, Encoder, Env};
 use std::fmt;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 /// Represents usual errors that can happen in a nif. This enables you
 /// to return an error from anywhere, even places where you don't have
@@ -19,30 +20,27 @@ pub enum Error {
     Term(Box<dyn Encoder>),
 }
 
-unsafe impl NifReturnable for crate::error::Error {
+unsafe impl NifReturnable for Error {
     unsafe fn into_returned(self, env: Env) -> NifReturned {
-        match self {
-            Error::BadArg => NifReturned::BadArg,
-            Error::Atom(atom_str) => {
-                let atom = types::atom::Atom::from_str(env, atom_str)
-                    .expect("Error::Atom: bad atom")
-                    .to_term(env);
-                NifReturned::Term(atom.as_c_arg())
+        let encode = || match &self {
+            Error::BadArg => Ok(NifReturned::BadArg),
+            Error::Atom(name) => {
+                Atom::from_str(env, name).map(|atom| NifReturned::Term(atom.as_c_arg()))
             }
-            Error::RaiseAtom(atom_str) => {
-                let atom = types::atom::Atom::from_str(env, atom_str)
-                    .expect("Error::RaiseAtom: bad argument");
-                NifReturned::Raise(atom.as_c_arg())
+            Error::RaiseAtom(name) => {
+                Atom::from_str(env, name).map(|atom| NifReturned::Raise(atom.as_c_arg()))
             }
-            Error::RaiseTerm(ref term_unencoded) => {
-                let term = term_unencoded.encode(env);
-                NifReturned::Raise(term.as_c_arg())
+            Error::RaiseTerm(term) => Ok(NifReturned::Raise(term.encode(env).as_c_arg())),
+            Error::Term(term) => {
+                let error_tuple = (atom::error(), term.encode(env)).encode(env);
+                Ok(NifReturned::Term(error_tuple.as_c_arg()))
             }
-            Error::Term(ref term_unencoded) => {
-                let term = term_unencoded.encode(env);
-                let error_tuple = (atom::error(), term).encode(env);
-                NifReturned::Term(error_tuple.as_c_arg())
-            }
+        };
+
+        // A boxed Encoder need not be RefUnwindSafe. We never reuse it after a panic.
+        match catch_unwind(AssertUnwindSafe(encode)) {
+            Ok(Ok(returned)) => returned,
+            _ => NifReturned::Raise(atom::nif_panicked().as_c_arg()),
         }
     }
 }
