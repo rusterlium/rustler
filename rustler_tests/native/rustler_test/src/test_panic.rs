@@ -19,6 +19,40 @@ impl<'a> Decoder<'a> for Panicking {
     }
 }
 
+struct PanickingDrop<T>(T);
+
+impl<T: Encoder> Encoder for PanickingDrop<T> {
+    fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
+        self.0.encode(env)
+    }
+}
+
+impl<T> Drop for PanickingDrop<T> {
+    fn drop(&mut self) {
+        panic!("panic in drop!");
+    }
+}
+
+#[rustler::nif]
+pub fn panic_in_return_drop() -> PanickingDrop<i32> {
+    PanickingDrop(42)
+}
+
+#[rustler::nif]
+pub fn panic_in_error_term_drop() -> rustler::NifResult<()> {
+    Err(rustler::Error::Term(Box::new(PanickingDrop(42))))
+}
+
+#[rustler::nif]
+pub fn panic_in_payload_drop() -> i32 {
+    std::panic::panic_any(PanickingDrop(42))
+}
+
+#[rustler::nif]
+pub fn panic_in_encode_and_drop() -> PanickingDrop<Panicking> {
+    PanickingDrop(Panicking)
+}
+
 #[rustler::nif]
 pub fn panic_in_encode() -> Panicking {
     Panicking
