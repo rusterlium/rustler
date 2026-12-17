@@ -33,6 +33,8 @@ versions.
 - `Rustler.Compiler.Config` skips `<crate>/target` before walking external
   resources; cyclic directory symlinks inside `<crate>/target` no longer hang
   `mix compile`
+- `types::tuple::make_tuple` accepts only terms of its own environment, instead
+  of putting a term of another environment into the tuple without a copy
 - Invalid error atoms and panics while encoding error terms now raise
   `:nif_panicked` instead of aborting the BEAM
 
