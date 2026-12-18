@@ -68,6 +68,7 @@ macro_rules! impl_nifencoder_nifdecoder_for_tuple {
         impl<$( $tyvar: Encoder ),*>
             Encoder for tuple!( $( $tyvar ),* )
         {
+            #[inline]
             fn encode<'a>(&self, env: Env<'a>) -> Term<'a> {
                 let arr = [ $( Encoder::encode(&self.$index, env).as_c_arg() ),* ];
                 unsafe {

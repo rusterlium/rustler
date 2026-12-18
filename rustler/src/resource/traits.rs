@@ -1,5 +1,6 @@
 use std::any::TypeId;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicPtr, Ordering};
 use std::sync::OnceLock;
 
 use crate::sys::ErlNifResourceType;
@@ -19,6 +20,27 @@ pub(crate) unsafe fn register_resource_type(type_id: TypeId, resource_type: NifR
         .get_mut()
         .unwrap()
         .insert(type_id, resource_type as usize);
+}
+
+/// Per-type storage for a registered resource type handle, emitted by `#[resource_impl]`.
+#[doc(hidden)]
+pub struct ResourceTypeSlot(AtomicPtr<ErlNifResourceType>);
+
+impl ResourceTypeSlot {
+    #[allow(clippy::new_without_default)]
+    pub const fn new() -> Self {
+        Self(AtomicPtr::new(std::ptr::null_mut()))
+    }
+
+    pub(crate) fn set(&self, resource_type: NifResourcePtr) {
+        self.0.store(resource_type as *mut _, Ordering::Relaxed);
+    }
+
+    #[inline]
+    pub(crate) fn get(&self) -> Option<NifResourcePtr> {
+        let ptr = self.0.load(Ordering::Relaxed);
+        (!ptr.is_null()).then_some(ptr as NifResourcePtr)
+    }
 }
 
 /// Trait that needs to be implemented to use a type as a NIF resource type.
@@ -57,16 +79,24 @@ pub trait Resource: Sized + Send + Sync + 'static {
     #[allow(unused)]
     fn down<'a>(&'a self, env: Env<'a>, pid: LocalPid, monitor: Monitor) {}
 
+    #[doc(hidden)]
+    fn resource_type_slot() -> Option<&'static ResourceTypeSlot> {
+        None
+    }
+
     #[cfg(feature = "nif_version_2_16")]
     #[allow(unused)]
     unsafe fn dyncall<'a>(&'a self, env: Env<'a>, call_data: *mut crate::sys::c_void) {}
 }
 
 #[doc(hidden)]
-pub(crate) trait ResourceExt: 'static {
+pub(crate) trait ResourceExt: Resource {
     /// Get the NIF resource type handle for this type if it had been registered before
     #[allow(static_mut_refs)]
     fn get_resource_type() -> Option<NifResourcePtr> {
+        if let Some(slot) = Self::resource_type_slot() {
+            return slot.get();
+        }
         let map = unsafe { RESOURCE_TYPES.get()? };
         map.get(&TypeId::of::<Self>())
             .map(|ptr| *ptr as NifResourcePtr)
