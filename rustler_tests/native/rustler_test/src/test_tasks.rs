@@ -1,4 +1,5 @@
 use rustler::runtime::Channel;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 #[rustler::task]
@@ -44,7 +45,7 @@ async fn async_spawned_work(channel: Channel<(), i64>, work_items: i64) {
     // Demonstrate that ResponseSender can be cloned and sent across threads
     for i in 0..work_items {
         let responder = channel.responder(); // Clone responder for each spawned task
-        rustler::spawn(async move {
+        rustler::runtime::spawn(async move {
             tokio::time::sleep(Duration::from_millis(5)).await;
             responder.send(i); // Send from spawned task
         });
@@ -180,4 +181,101 @@ fn worker_send_command(
     command: rustler::Term,
 ) -> rustler::NifResult<rustler::types::Atom> {
     rustler::runtime::channel::send(env, sender, command)
+}
+
+// Lifecycle: tasks stop when the process that started them exits, and report panics.
+
+static LIVE_TASKS: AtomicI64 = AtomicI64::new(0);
+
+struct LiveTask;
+
+impl LiveTask {
+    fn new() -> Self {
+        LIVE_TASKS.fetch_add(1, Ordering::SeqCst);
+        LiveTask
+    }
+}
+
+impl Drop for LiveTask {
+    fn drop(&mut self) {
+        LIVE_TASKS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[rustler::nif]
+fn task_live_count() -> i64 {
+    LIVE_TASKS.load(Ordering::SeqCst)
+}
+
+/// Waits for requests that never come. The channel parameter is deliberately not named `channel`.
+#[rustler::task]
+async fn task_wait_for_requests(mut requests: Channel<i64, i64>) {
+    let _live = LiveTask::new();
+    while let Some(request) = requests.next().await {
+        requests.send(request);
+    }
+}
+
+/// Never looks at a channel, so only cancellation can stop it.
+#[rustler::task]
+async fn task_sleep_forever() -> i64 {
+    let _live = LiveTask::new();
+    loop {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+}
+
+#[rustler::task]
+async fn task_panic(after_await: bool) -> i64 {
+    if after_await {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    panic!("task_panic: expected by the test suite")
+}
+
+#[rustler::task]
+async fn task_channel_panic(channel: Channel<(), i64>) {
+    channel.send(1);
+    panic!("task_channel_panic: expected by the test suite")
+}
+
+/// Arguments must not shadow names used by the generated wrapper.
+#[rustler::task]
+async fn task_argument_names(pid: rustler::LocalPid, env: i64) -> i64 {
+    let _ = pid;
+    env
+}
+
+// Code that predates tasks must keep working.
+
+/// `rustler::spawn` is the threaded NIF helper.
+#[rustler::nif]
+fn threaded_spawn_reexport(env: rustler::Env) -> rustler::types::Atom {
+    rustler::spawn::<rustler::ThreadSpawner, _>(env, |env| {
+        use rustler::Encoder;
+        "from thread".encode(env)
+    });
+    rustler::types::atom::ok()
+}
+
+mod user_types {
+    #[derive(rustler::NifTuple)]
+    pub struct Channel {
+        id: i64,
+    }
+
+    #[derive(rustler::NifTuple)]
+    pub struct Caller {
+        id: i64,
+    }
+
+    #[rustler::nif]
+    fn user_channel_argument(channel: Channel) -> i64 {
+        channel.id
+    }
+
+    #[rustler::nif]
+    fn user_caller_argument(caller: Caller) -> i64 {
+        caller.id
+    }
 }

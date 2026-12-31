@@ -47,7 +47,7 @@ pub fn transcoder_decorator(
 
     let flags = schedule_flag(nif_attributes.schedule);
     let function = fun.to_owned().into_token_stream();
-    let arity = arity(inputs.clone());
+    let arity = arity(inputs.clone(), is_task);
     let erl_func_name = nif_attributes
         .custom_name
         .map_or_else(|| name.to_string(), |n| n.value().to_string());
@@ -187,7 +187,13 @@ fn generate_task(
     let uses_channel = channel_info.is_some();
 
     let decoded_terms_async = extract_inputs_for_async(inputs.clone(), return_type);
-    let argument_names = create_function_params(inputs);
+    // The channel is bound to a name that arguments cannot shadow
+    let argument_names = if uses_channel {
+        let others = create_function_params(inputs.into_iter().skip(1).collect());
+        quote! { __rustler_channel, #others }
+    } else {
+        create_function_params(inputs)
+    };
 
     // Determine the Channel type to use
     let channel_type = if let Some(ty) = channel_info {
@@ -204,27 +210,14 @@ fn generate_task(
         syn::parse_quote! { rustler::runtime::Channel<(), #response_type> }
     };
 
-    // Generate code for sending the final result
-    let (clone_setup, send_result) = if uses_channel {
-        // When using Channel, the function is responsible for calling finish()
-        // The macro just executes the function and does nothing with the result
-        let send = quote! {
-            // Function is responsible for calling channel.finish()
-        };
-        (quote! {}, send)
+    // Tasks with a Channel call `finish()` themselves, others send their return value
+    let body = if uses_channel {
+        quote! { let _ = #name(#argument_names).await; }
     } else {
-        // When not using Channel, clone channel_sender before async block
-        let clone = quote! {
-            let channel_sender_for_send = channel_sender.clone();
-        };
-        let send = quote! {
-            let mut msg_env = rustler::OwnedEnv::new();
-            let _ = msg_env.send_and_clear(&pid, |env| {
-                use rustler::Encoder;
-                (channel_sender_for_send, value).encode(env)
-            });
-        };
-        (clone, send)
+        quote! {
+            let value = #name(#argument_names).await;
+            __rustler_channel.finish(value);
+        }
     };
 
     quote! {
@@ -256,34 +249,21 @@ fn generate_task(
                             env: rustler::Env<'a>,
                             args: &[rustler::Term<'a>]
                         ) -> rustler::codegen_runtime::NifReturned {
-                            // Get the calling process PID
-                            let pid = env.pid();
+                            // Arguments may be named `env`
+                            let __rustler_env = env;
+                            let result = std::panic::catch_unwind(move || {
+                                #decoded_terms_async
 
-                            // Create channel - if task doesn't use Channel param,
-                            // still create Channel<(), Response> for message tagging
-                            let (channel_sender, channel): (_, #channel_type) = rustler::runtime::Channel::new(pid);
+                                // Tasks without a Channel parameter use one to tag their result
+                                let (__rustler_sender, __rustler_channel): (_, #channel_type) =
+                                    rustler::runtime::Channel::new(__rustler_env.pid());
 
-                            // Clone channel_sender if needed (for tasks without Channel param)
-                            #clone_setup
-
-                            // Decode all arguments before spawning async task
-                            #decoded_terms_async
-
-                            // Spawn async task
-                            rustler::spawn(async move {
-                                // Execute the async function
-                                #[allow(unused_variables)]
-                                let value = #name(#argument_names).await;
-
-                                // Send {channel_sender, result} back to calling process
-                                #send_result
+                                rustler::runtime::start_task(__rustler_env, __rustler_sender, async move {
+                                    #body
+                                })
                             });
 
-                            // Return the channel sender as task reference
-                            use rustler::Encoder;
-                            rustler::codegen_runtime::NifReturned::Term(
-                                channel_sender.encode(env).as_c_arg()
-                            )
+                            rustler::codegen_runtime::handle_nif_result(result.map(Ok), env)
                         }
                         wrapper(env, &terms).apply(env)
                     }
@@ -456,7 +436,7 @@ fn create_function_params(inputs: Punctuated<syn::FnArg, Comma>) -> TokenStream 
     tokens
 }
 
-fn arity(inputs: Punctuated<syn::FnArg, Comma>) -> u32 {
+fn arity(inputs: Punctuated<syn::FnArg, Comma>, is_task: bool) -> u32 {
     let mut arity: u32 = 0;
 
     for (i, item) in inputs.iter().enumerate() {
@@ -464,8 +444,8 @@ fn arity(inputs: Punctuated<syn::FnArg, Comma>) -> u32 {
             if let syn::Type::Path(syn::TypePath { path, .. }) = &*typed.ty {
                 let ident = path.segments.last().unwrap().ident.to_string();
 
-                // Skip Env, Caller, and Channel when they're the first parameter
-                if i == 0 && (ident == "Env" || ident == "Caller" || ident == "Channel") {
+                // Env, and the Channel of a task, are not passed from Elixir
+                if i == 0 && (ident == "Env" || (is_task && ident == "Channel")) {
                     continue;
                 }
 

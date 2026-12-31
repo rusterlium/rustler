@@ -20,6 +20,13 @@ pub use yielding::{yield_now, yielding_nif_run, YieldingTaskState};
 #[cfg(rustler_unstable)]
 pub mod channel;
 
+#[cfg(feature = "tokio-rt")]
+mod task;
+
+#[cfg(feature = "tokio-rt")]
+#[doc(hidden)]
+pub use task::start_task;
+
 #[cfg(rustler_unstable)]
 pub use channel::{Channel, ChannelSender, ResponseSender};
 
@@ -94,4 +101,25 @@ where
 #[cfg(feature = "tokio-rt")]
 pub fn handle() -> ::tokio::runtime::Handle {
     self::tokio::runtime_handle()
+}
+
+/// Spawn a future on the global async runtime.
+///
+/// The future is detached: unlike a `#[rustler::task]`, it keeps running when the process that
+/// started it exits. Use the returned handle to await or abort it.
+///
+/// # Example
+///
+/// ```ignore
+/// let handle = rustler::runtime::spawn(async {
+///     process_data().await
+/// });
+/// ```
+#[cfg(feature = "tokio-rt")]
+pub fn spawn<F>(future: F) -> ::tokio::task::JoinHandle<F::Output>
+where
+    F: std::future::Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    handle().spawn(future)
 }

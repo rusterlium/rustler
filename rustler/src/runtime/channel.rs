@@ -1,11 +1,12 @@
 use crate::types::LocalPid;
-use crate::{Decoder, Encoder, Env, Error, NifResult, OwnedEnv, ResourceArc, Term};
+use crate::{Decoder, Encoder, Env, Error, Monitor, NifResult, OwnedEnv, ResourceArc, Term};
 use futures_core::Stream;
 use std::marker::PhantomData;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 
 // Type-erased sender function for channel messages.
 type SendFn = Arc<dyn Fn(Env, Term) -> NifResult<()> + Send + Sync + std::panic::RefUnwindSafe>;
@@ -16,9 +17,26 @@ type SendFn = Arc<dyn Fn(Env, Term) -> NifResult<()> + Send + Sync + std::panic:
 /// sender function that decodes Terms and sends them to the typed channel.
 pub struct ChannelSenderInner {
     send_fn: SendFn,
+    /// Cancels the task. Set once the task has been spawned.
+    abort_handle: OnceLock<AbortHandle>,
 }
 
-impl crate::Resource for ChannelSenderInner {}
+impl crate::Resource for ChannelSenderInner {
+    const IMPLEMENTS_DOWN: bool = true;
+
+    /// The process that started the task exited, so nobody is left to receive its messages.
+    fn down<'a>(&'a self, _env: Env<'a>, _pid: LocalPid, _monitor: Monitor) {
+        self.abort();
+    }
+}
+
+impl ChannelSenderInner {
+    fn abort(&self) {
+        if let Some(handle) = self.abort_handle.get() {
+            handle.abort();
+        }
+    }
+}
 
 // Auto-register ChannelSenderInner resource
 crate::codegen_runtime::inventory::submit! {
@@ -40,6 +58,19 @@ impl<Request> Clone for ChannelSender<Request> {
         ChannelSender {
             inner: self.inner.clone(),
             _phantom: PhantomData,
+        }
+    }
+}
+
+impl<Request> ChannelSender<Request> {
+    /// Cancel the task behind `abort_handle` when `owner` exits.
+    pub(super) fn cancel_on_exit(&self, env: Env, owner: &LocalPid, abort_handle: AbortHandle) {
+        // Store the handle first: `down` may run as soon as the monitor exists.
+        let _ = self.inner.abort_handle.set(abort_handle);
+
+        // Monitoring fails if the owner is already gone.
+        if self.inner.monitor(Some(env), owner).is_none() {
+            self.inner.abort();
         }
     }
 }
@@ -108,6 +139,12 @@ impl<'a, Request: 'a> Decoder<'a> for ChannelSender<Request> {
 ///
 /// The channel implements `Stream`, allowing idiomatic async iteration over incoming requests.
 /// All response messages are automatically tagged with the channel sender reference.
+///
+/// # Lifecycle
+///
+/// The task is cancelled at its next `.await` when the process that started it exits. Dropping the
+/// reference in Elixir does not stop the task. If the task panics, the process receives
+/// `{ref, {:error, :nif_panicked}}`.
 ///
 /// # Type Parameters
 ///
@@ -199,7 +236,10 @@ where
             Ok(())
         });
 
-        let inner = ChannelSenderInner { send_fn };
+        let inner = ChannelSenderInner {
+            send_fn,
+            abort_handle: OnceLock::new(),
+        };
         let resource_arc = ResourceArc::new(inner);
 
         let sender: ChannelSender<Request> = ChannelSender {
@@ -286,7 +326,7 @@ where
     ///
     /// ```ignore
     /// let responder = channel.responder();
-    /// rustler::spawn(async move {
+    /// rustler::runtime::spawn(async move {
     ///     responder.send(42);
     /// });
     /// ```

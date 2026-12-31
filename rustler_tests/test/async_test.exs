@@ -176,4 +176,84 @@ defmodule RustlerTest.AsyncTest do
     assert_receive {^worker, {:shutting_down, %{final_value: 0, operations: 0}}}, 500
     assert_receive {^worker, {:shutting_down, %{final_value: 0, operations: 0}}}, 500
   end
+
+  describe "task lifecycle" do
+    test "tasks waiting on a channel stop when their owner exits" do
+      assert_stops_with_owner(&RustlerTest.task_wait_for_requests/0)
+    end
+
+    test "tasks without a channel stop when their owner exits" do
+      assert_stops_with_owner(&RustlerTest.task_sleep_forever/0)
+    end
+
+    test "a panic is reported to the owner" do
+      for after_await <- [false, true] do
+        ref = RustlerTest.task_panic(after_await)
+        assert_receive {^ref, {:error, :nif_panicked}}, 1000
+      end
+    end
+
+    test "a panic in a channel task is reported after earlier messages" do
+      ref = RustlerTest.task_channel_panic()
+      assert_receive {^ref, first}, 1000
+      assert first == 1
+      assert_receive {^ref, {:error, :nif_panicked}}, 1000
+    end
+
+    test "arguments named pid and env do not redirect the result" do
+      other = spawn(fn -> Process.sleep(:infinity) end)
+      ref = RustlerTest.task_argument_names(other, 9)
+      assert_receive {^ref, 9}, 1000
+      Process.exit(other, :kill)
+    end
+
+    test "invalid arguments raise" do
+      assert_raise ArgumentError, fn -> RustlerTest.task_panic(:not_a_boolean) end
+    end
+  end
+
+  describe "code that predates tasks" do
+    test "rustler::spawn runs a threaded NIF" do
+      assert :ok == RustlerTest.threaded_spawn_reexport()
+      assert_receive "from thread", 1000
+    end
+
+    test "sync NIFs may take their own Channel and Caller types" do
+      assert 7 == RustlerTest.user_channel_argument({7})
+      assert 8 == RustlerTest.user_caller_argument({8})
+    end
+  end
+
+  defp assert_stops_with_owner(start_task) do
+    before = RustlerTest.task_live_count()
+    parent = self()
+
+    owner =
+      spawn(fn ->
+        refs = for _ <- 1..20, do: start_task.()
+        send(parent, :started)
+        Process.sleep(:infinity)
+        refs
+      end)
+
+    assert_receive :started, 1000
+    assert eventually(fn -> RustlerTest.task_live_count() == before + 20 end)
+
+    Process.exit(owner, :kill)
+    assert eventually(fn -> RustlerTest.task_live_count() == before end)
+  end
+
+  defp eventually(condition, attempts \\ 200) do
+    cond do
+      condition.() ->
+        true
+
+      attempts == 0 ->
+        false
+
+      true ->
+        Process.sleep(10)
+        eventually(condition, attempts - 1)
+    end
+  end
 end
