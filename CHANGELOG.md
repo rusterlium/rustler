@@ -8,6 +8,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 See [`UPGRADE.md`](./UPGRADE.md) for additional help when upgrading to newer
 versions.
 
+## Unreleased
+
+### Added
+
+- `Encoder` and `Decoder` for `char`, as its Unicode code point; decoding
+  rejects integers that are no Unicode scalar value (#785)
+- `Encoder` and `Decoder` for the `std::num::NonZero*` integers; decoding
+  rejects zero (#785)
+
+### Changed
+
+- Raise the default NIF API version to 2.17 (Erlang/OTP 26)
+- Decoding an integer too large or too small for the target type, such as 256
+  as a `u8`, returns `Error::BadArg` instead of truncating it. This affects
+  `i8`, `u8`, `i16`, `u16`, and, on 32-bit targets, `isize` and `usize` (#785)
+
+### Fixed
+
+- `ResourceArc::make_binary` binds its closure lifetime with `for<'a>`, so
+  returning a slice borrowed from a local value fails to compile instead of
+  dangling after the call returns. Callers passing a named
+  `fn(&T) -> &'static [u8]` directly should wrap it in `|r| f(r)`
+- `Rustler.Compiler.Config` skips `<crate>/target` before walking external
+  resources; cyclic directory symlinks inside `<crate>/target` no longer hang
+  `mix compile`
+- Invalid error atoms and panics while encoding error terms now raise
+  `:nif_panicked` instead of aborting the BEAM
+
 ## 0.39.0 - 2026-10-12
 
 ### Added

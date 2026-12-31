@@ -9,4 +9,14 @@ defmodule PanicTest do
       RustlerTest.panic_in_decode(:anything)
     end
   end
+
+  test "an invalid error atom raises :nif_panicked" do
+    assert catch_error(RustlerTest.panic_in_error_atom()) == :nif_panicked
+    assert catch_error(RustlerTest.panic_in_error_raise_atom()) == :nif_panicked
+  end
+
+  test "a panic while encoding an error term raises :nif_panicked" do
+    assert catch_error(RustlerTest.panic_in_error_term_encode()) == :nif_panicked
+    assert catch_error(RustlerTest.panic_in_error_raise_term_encode()) == :nif_panicked
+  end
 end

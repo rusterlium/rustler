@@ -27,6 +27,12 @@ defmodule RustlerTest do
   def add_i32(_, _), do: err()
   def add_floats(_, _), do: err()
   def echo_u8(_), do: err()
+  def echo_i8(_), do: err()
+  def echo_u16(_), do: err()
+  def echo_i16(_), do: err()
+  def echo_char(_), do: err()
+  def echo_non_zero_u8(_), do: err()
+  def echo_non_zero_i64(_), do: err()
   def echo_u128(_), do: err()
   def echo_i128(_), do: err()
   def option_inc(_), do: err()
@@ -184,6 +190,10 @@ defmodule RustlerTest do
   def panic_in_nif(), do: err()
   def panic_in_encode(), do: err()
   def panic_in_decode(_), do: err()
+  def panic_in_error_atom(), do: err()
+  def panic_in_error_raise_atom(), do: err()
+  def panic_in_error_term_encode(), do: err()
+  def panic_in_error_raise_term_encode(), do: err()
 
   if Helper.has_nif_version("2.16") do
     def perform_dyncall(_res, _a, _b, _c), do: err()
