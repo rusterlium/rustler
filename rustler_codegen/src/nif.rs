@@ -240,10 +240,10 @@ fn generate_task(
                 flags: #flags as rustler::codegen_runtime::c_uint,
                 raw_func: {
                     unsafe extern "C" fn nif_func(
-                        nif_env: rustler::codegen_runtime::NIF_ENV,
+                        nif_env: *mut rustler::sys::ErlNifEnv,
                         argc: rustler::codegen_runtime::c_int,
-                        argv: *const rustler::codegen_runtime::NIF_TERM
-                    ) -> rustler::codegen_runtime::NIF_TERM {
+                        argv: *const rustler::sys::ErlNifTerm
+                    ) -> rustler::sys::ErlNifTerm {
                         let lifetime = ();
                         let env = rustler::Env::new(&lifetime, nif_env);
 
@@ -320,10 +320,10 @@ fn generate_yielding_nif(
                 flags: #flags as rustler::codegen_runtime::c_uint,
                 raw_func: {
                     unsafe extern "C" fn nif_func(
-                        nif_env: rustler::codegen_runtime::NIF_ENV,
+                        nif_env: *mut rustler::sys::ErlNifEnv,
                         argc: rustler::codegen_runtime::c_int,
-                        argv: *const rustler::codegen_runtime::NIF_TERM
-                    ) -> rustler::codegen_runtime::NIF_TERM {
+                        argv: *const rustler::sys::ErlNifTerm
+                    ) -> rustler::sys::ErlNifTerm {
                         let lifetime = ();
                         let env = rustler::Env::new(&lifetime, nif_env);
 
