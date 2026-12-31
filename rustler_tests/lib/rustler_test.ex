@@ -47,6 +47,33 @@ defmodule RustlerTest do
   def are_equal_local_pids(_, _), do: err()
   def pid_hash(_), do: err()
 
+  def async_add(_, _), do: err()
+  def async_sleep_and_return(_, _), do: err()
+  def async_tuple_multiply(_), do: err()
+  def async_with_progress(_), do: err()
+  def async_spawned_work(_), do: err()
+  def async_channel_echo(), do: err()
+  def channel_send_string(_, _), do: err()
+  def stateful_worker(), do: err()
+  def worker_send_command(_, _), do: err()
+
+  def task_live_count(), do: err()
+  def task_wait_for_requests(), do: err()
+  def task_sleep_forever(), do: err()
+  def task_panic(_), do: err()
+  def task_channel_panic(), do: err()
+  def task_panic_payload(), do: err()
+  def task_argument_names(_, _), do: err()
+  def threaded_spawn_reexport(), do: err()
+  def user_channel_argument(_), do: err()
+  def user_caller_argument(_), do: err()
+
+  # Yielding runtime NIFs (true cooperative yielding)
+  def yielding_immediate(), do: err()
+  def yielding_sum(_), do: err()
+  def yielding_work_with_sleeps(), do: err()
+  def yielding_tuple_result(_, _), do: err()
+
   def term_debug(_), do: err()
 
   def term_debug_and_reparse(term) do

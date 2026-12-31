@@ -1,3 +1,4 @@
+#![deny(warnings)]
 #![allow(non_camel_case_types)]
 #![allow(clippy::missing_safety_doc)]
 
@@ -104,11 +105,20 @@ pub use rustler_codegen::{
     NifUnitEnum, NifUntaggedEnum,
 };
 
+// The async NIF surface is unstable and only exposed when the `rustler_unstable`
+// cfg flag is explicitly set (e.g. via `RUSTFLAGS="--cfg rustler_unstable"`), in
+// addition to selecting a runtime backend via the `async-rt`/`tokio-rt` features.
+#[cfg(all(rustler_unstable, feature = "async-rt"))]
+pub use rustler_codegen::task;
+
 #[cfg(feature = "serde")]
 pub mod serde;
 
 #[cfg(feature = "serde")]
 pub use crate::serde::SerdeTerm;
+
+#[cfg(all(rustler_unstable, feature = "async-rt"))]
+pub mod runtime;
 
 pub mod sys;
 
