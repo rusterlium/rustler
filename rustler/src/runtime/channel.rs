@@ -142,8 +142,9 @@ impl<'a, Request: 'a> Decoder<'a> for ChannelSender<Request> {
 ///
 /// # Lifecycle
 ///
-/// The task is cancelled at its next `.await` when the process that started it exits. Dropping the
-/// reference in Elixir does not stop the task. If the task panics, the process receives
+/// When the process that started the task exits, the task is cancelled at the next `.await` that
+/// suspends. Code that never suspends keeps running. Dropping the reference in Elixir does not stop
+/// the task. If the task panics, the process receives
 /// `{ref, {:error, :nif_panicked}}`.
 ///
 /// # Type Parameters

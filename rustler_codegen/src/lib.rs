@@ -111,8 +111,8 @@ pub fn nif(args: TokenStream, input: TokenStream) -> TokenStream {
 /// The task is spawned onto the configured async runtime and returns a unique
 /// reference immediately. When the task completes, a message `{ref, result}` is
 /// sent to the calling process. If it panics, the message is
-/// `{ref, {:error, :nif_panicked}}`. The task is cancelled at its next `.await` when
-/// the calling process exits.
+/// `{ref, {:error, :nif_panicked}}`. When the calling process exits, the task is
+/// cancelled at the next `.await` that suspends.
 ///
 /// ```ignore
 /// #[rustler::task]

@@ -193,6 +193,11 @@ defmodule RustlerTest.AsyncTest do
       end
     end
 
+    test "a panic is reported even if dropping its payload panics" do
+      ref = RustlerTest.task_panic_payload()
+      assert_receive {^ref, {:error, :nif_panicked}}, 1000
+    end
+
     test "a panic in a channel task is reported after earlier messages" do
       ref = RustlerTest.task_channel_panic()
       assert_receive {^ref, first}, 1000

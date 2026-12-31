@@ -62,6 +62,7 @@ defmodule RustlerTest do
   def task_sleep_forever(), do: err()
   def task_panic(_), do: err()
   def task_channel_panic(), do: err()
+  def task_panic_payload(), do: err()
   def task_argument_names(_, _), do: err()
   def threaded_spawn_reexport(), do: err()
   def user_channel_argument(_), do: err()

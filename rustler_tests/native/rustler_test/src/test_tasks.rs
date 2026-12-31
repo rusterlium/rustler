@@ -239,6 +239,19 @@ async fn task_channel_panic(channel: Channel<(), i64>) {
     panic!("task_channel_panic: expected by the test suite")
 }
 
+struct PanicOnDrop;
+
+impl Drop for PanicOnDrop {
+    fn drop(&mut self) {
+        panic!("PanicOnDrop: expected by the test suite")
+    }
+}
+
+#[rustler::task]
+async fn task_panic_payload() -> i64 {
+    std::panic::panic_any(PanicOnDrop)
+}
+
 /// Arguments must not shadow names used by the generated wrapper.
 #[rustler::task]
 async fn task_argument_names(pid: rustler::LocalPid, env: i64) -> i64 {

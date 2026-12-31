@@ -20,7 +20,8 @@ where
     let panic_sender = sender.clone();
 
     let handle = super::spawn(async move {
-        if run_catching_panics(future).await.is_err() {
+        // Hold the payload until the message is sent, as dropping it may panic again.
+        if let Err(_payload) = run_catching_panics(future).await {
             let _ = OwnedEnv::new().send_and_clear(&owner, |env| {
                 (panic_sender, (atom::error(), atom::nif_panicked())).encode(env)
             });
