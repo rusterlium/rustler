@@ -63,6 +63,16 @@ pub fn transcoder_decorator(attrs: Attributes, mut input: syn::ItemImpl) -> Toke
         input.items.push(impl_item);
     }
 
+    if input.generics.params.is_empty() {
+        input.items.push(syn::parse_quote!(
+            fn resource_type_slot() -> Option<&'static rustler::codegen_runtime::ResourceTypeSlot> {
+                static SLOT: rustler::codegen_runtime::ResourceTypeSlot =
+                    rustler::codegen_runtime::ResourceTypeSlot::new();
+                Some(&SLOT)
+            }
+        ));
+    }
+
     let mut res = quote!(#input);
 
     if attrs.register {

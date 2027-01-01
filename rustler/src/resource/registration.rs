@@ -16,6 +16,7 @@ use std::ptr;
 pub struct Registration {
     get_type_id: fn() -> TypeId,
     get_type_name: fn() -> &'static str,
+    get_type_slot: fn() -> Option<&'static traits::ResourceTypeSlot>,
     type_name: Option<&'static str>,
     init: ErlNifResourceTypeInit,
 }
@@ -62,6 +63,7 @@ impl Registration {
             },
             get_type_name: std::any::type_name::<T>,
             get_type_id: TypeId::of::<T>,
+            get_type_slot: T::resource_type_slot,
             type_name: None,
         }
         .maybe_add_destructor_callback::<T>()
@@ -150,7 +152,10 @@ impl Registration {
             )
         };
         if let Some(ptr) = res {
-            unsafe { traits::register_resource_type(type_id, ptr) };
+            match (self.get_type_slot)() {
+                Some(slot) => slot.set(ptr),
+                None => unsafe { traits::register_resource_type(type_id, ptr) },
+            }
             Ok(())
         } else {
             Err(ResourceInitError)

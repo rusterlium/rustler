@@ -39,3 +39,19 @@ pub mod lifetimes {
         pub j: Binary<'b>,
     }
 }
+
+pub mod nif_arg_names {
+    #[rustler::nif]
+    pub fn shadowing_names(env: i64, args: i64, argv: i64) -> i64 {
+        env + args + argv
+    }
+}
+
+pub mod generic_resource {
+    use rustler::Resource;
+
+    pub struct GenericResource<T>(pub T);
+
+    #[rustler::resource_impl(register = false)]
+    impl<T: Send + Sync + 'static> Resource for GenericResource<T> {}
+}
