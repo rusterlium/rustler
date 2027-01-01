@@ -73,6 +73,11 @@ defmodule RustlerTest.BinaryTest do
     assert RustlerTest.string_into_binary() == "foobar"
   end
 
+  test "new binary from lying ExactSizeIterator matches yielded items" do
+    assert RustlerTest.new_binary_from_short_exact_iter() == <<1, 2, 3>>
+    assert RustlerTest.new_binary_from_long_exact_iter() == <<1, 2, 3, 4, 5>>
+  end
+
   test "trait From" do
     assert RustlerTest.binary_from_str() == "foobar"
   end

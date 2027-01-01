@@ -126,3 +126,39 @@ pub fn string_into_binary() -> OwnedBinary {
 pub fn binary_from_str() -> OwnedBinary {
     OwnedBinary::from("foobar")
 }
+
+struct LyingExactIter {
+    items: std::vec::IntoIter<u8>,
+    reported_len: usize,
+}
+
+impl Iterator for LyingExactIter {
+    type Item = u8;
+    fn next(&mut self) -> Option<u8> {
+        self.items.next()
+    }
+}
+
+impl ExactSizeIterator for LyingExactIter {
+    fn len(&self) -> usize {
+        self.reported_len
+    }
+}
+
+#[rustler::nif]
+pub fn new_binary_from_short_exact_iter(env: Env) -> Binary {
+    let iter = LyingExactIter {
+        items: vec![1, 2, 3].into_iter(),
+        reported_len: 16,
+    };
+    NewBinary::from_iter(env, iter).into()
+}
+
+#[rustler::nif]
+pub fn new_binary_from_long_exact_iter(env: Env) -> Binary {
+    let iter = LyingExactIter {
+        items: vec![1, 2, 3, 4, 5].into_iter(),
+        reported_len: 2,
+    };
+    NewBinary::from_iter(env, iter).into()
+}
