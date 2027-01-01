@@ -26,6 +26,9 @@ versions.
 
 ### Fixed
 
+- `OwnedEnv::run` and `OwnedEnv::send_and_clear` no longer let a `Term` of the
+  owned environment leave the closure and outlive a `clear()` or drop. The
+  closure of `send_and_clear` returns a `Term` again, as before 0.31
 - `ResourceArc::make_binary` binds its closure lifetime with `for<'a>`, so
   returning a slice borrowed from a local value fails to compile instead of
   dangling after the call returns. Callers passing a named
