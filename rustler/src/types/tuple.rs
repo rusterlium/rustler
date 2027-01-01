@@ -41,7 +41,18 @@ pub fn get_tuple(term: Term) -> Result<Vec<Term>, Error> {
 
 /// Convert a vector of terms to an Erlang tuple. (To convert from a Rust tuple to an Erlang tuple,
 /// use `Encoder` instead.)
-pub fn make_tuple<'a>(env: Env<'a>, terms: &[Term]) -> Term<'a> {
+///
+/// The terms must belong to `env`. Use `Term::in_env` to copy a term from another environment.
+///
+/// ```compile_fail
+/// use rustler::types::tuple::make_tuple;
+/// use rustler::{Env, Term};
+///
+/// fn mix<'a, 'b>(env: Env<'a>, term: Term<'b>) -> Term<'a> {
+///     make_tuple(env, &[term])
+/// }
+/// ```
+pub fn make_tuple<'a>(env: Env<'a>, terms: &[Term<'a>]) -> Term<'a> {
     let c_terms: Vec<ErlNifTerm> = terms.iter().map(|term| term.as_c_arg()).collect();
     unsafe { Term::new(env, make_tuple_raw(env.as_c_arg(), &c_terms)) }
 }
